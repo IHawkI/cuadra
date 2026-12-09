@@ -73,7 +73,7 @@ export const Cuadricula = forwardRef(function Cuadricula({ bloques, bloqueos = [
                   key={i}
                   className="absolute inset-x-1 overflow-hidden rounded-lg px-2 py-1 text-white shadow-sm"
                   style={{ top: y(b.inicio) + 1, height: y(b.fin) - y(b.inicio) - 2, background: b.color }}
-                  title={`${b.nombre} · ${minAHora(b.inicio)}–${minAHora(b.fin)}`}
+                  title={`${b.nombre} · ${minAHora(b.inicio)}–${minAHora(b.fin)}${b.profesor ? ` · ${b.profesor}` : ''}`}
                 >
                   <p className="truncate text-xs leading-tight font-semibold">{b.nombre}</p>
                   {b.fin - b.inicio >= 45 && (
@@ -81,6 +81,7 @@ export const Cuadricula = forwardRef(function Cuadricula({ bloques, bloqueos = [
                       {minAHora(b.inicio)}–{minAHora(b.fin)}
                     </p>
                   )}
+                  {b.profesor && b.fin - b.inicio >= 90 && <p className="mt-0.5 truncate text-[10px] leading-tight opacity-80">{b.profesor}</p>}
                 </div>
               ))}
           </div>
@@ -136,6 +137,7 @@ function PestanasDia({ bloques, bloqueos }) {
                 <p className="text-sm text-slate-500">
                   {minAHora(b.inicio)} – {minAHora(b.fin)}
                 </p>
+                {b.profesor && <p className="text-xs text-slate-400">{b.profesor}</p>}
               </div>
               {b.fijo && <Lock className="size-4 self-center text-slate-300" />}
             </li>

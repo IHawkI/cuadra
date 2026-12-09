@@ -12,6 +12,8 @@ create extension if not exists "pgcrypto";
 -- dias_permitidos: 0 = Lunes ... 6 = Domingo
 -- franjas_bloqueadas: [{ "dias":[0,1], "inicio":780, "fin":840 }]  (minutos desde 00:00)
 -- horarios_fijos:     [{ "dia":0, "inicio":480, "fin":600 }]        (bloques que no se mueven)
+-- grupos:             [{ "profesor":"...", "sesiones":[{ "dia":null, "inicio":540, "fin":600 }] }]
+--                     (varios profesores/grupos; el generador elige uno. dia null = hora fija, día flexible)
 -- -------------------------------------------------------------
 create table if not exists public.actividades (
   id                 uuid primary key default gen_random_uuid(),
@@ -23,8 +25,11 @@ create table if not exists public.actividades (
   dias_permitidos    smallint[] not null default '{0,1,2,3,4}',
   franjas_bloqueadas jsonb not null default '[]'::jsonb,
   horarios_fijos     jsonb not null default '[]'::jsonb,
+  grupos             jsonb not null default '[]'::jsonb,
   created_at         timestamptz not null default now()
 );
+-- Migración para bases creadas antes de existir la columna
+alter table public.actividades add column if not exists grupos jsonb not null default '[]'::jsonb;
 create index if not exists actividades_user_idx on public.actividades (user_id);
 
 -- -------------------------------------------------------------

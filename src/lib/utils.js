@@ -59,3 +59,6 @@ export function colorSiguiente(usados = []) {
 export function cx(...clases) {
   return clases.filter(Boolean).join(' ')
 }
+
+/** "Mié 09:00" o "09:00" si el día es flexible. */
+export const sesionTexto = (x) => `${x.dia != null ? `${DIAS[x.dia]} ` : ''}${minAHora(x.inicio)}–${minAHora(x.fin)}`

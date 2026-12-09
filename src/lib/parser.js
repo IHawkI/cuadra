@@ -10,6 +10,10 @@
  *   Comida 14:00-15:00              -> bloqueo (descanso)
  *   Martes                           -> encabezado: las líneas siguientes son de ese día
  *   9:00 - 11:00 Química
+ *   Servicios Web 0900-0959 MENDEZ SANCHEZ LUIS   -> hora fija (día flexible), grupo del profesor
+ *
+ * Tablas: cuadrícula con días en columnas, o tabla por columnas (Materia | Hora | Profesor | Días).
+ * Cuando una materia aparece con varios profesores, cada uno es un "grupo" y el generador elige.
  */
 import { COLORES } from './utils.js'
 
@@ -28,7 +32,7 @@ const NOMBRES_DIA = [
 ]
 const LETRA_DIA = { l: 0, m: 1, x: 2, j: 3, v: 4, s: 5, d: 6 }
 // Encabezados de documento que no son actividades ("Horario semestre 2026-1", "Grupo 3B")
-const RUIDO = /\b(horario|semestre|cuatrimestre|trimestre|ciclo|grupo|periodo|escuela|universidad|facultad|instituto|carrera|alumno|nombre|profesor|docente|matricula|pagina)\b/
+const RUIDO = /\b(materias?|asignaturas?|horario|semestre|cuatrimestre|trimestre|ciclo|grupo|periodo|escuela|universidad|facultad|instituto|carrera|alumno|nombre|profesor|docente|matricula|pagina)\b/
 const PALABRAS_BLOQUEO = /\b(comida|almuerzo|desayuno|cena|descanso|receso|recreo|break|lunch|pausa|libre)\b/
 
 /** Índice de día para un token ("mié", "Miércoles", "MIE.") o -1. Con `corto` acepta "lu", "ma"... */
@@ -56,6 +60,35 @@ const rangoHoras =
   /(?:\bde\s+)?\b(\d{1,2})(?:[:.h](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?|hrs?\b|h\b)?\s*(?:-|–|—|a|hasta)\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?|hrs?\b|h\b)?/g
 
 // "1h 30min", "2 horas y 15 min", "1h30" (sin unidad solo si son 2 dígitos, para no leer "1h 3 veces")
+// 0900-0959 · 1400-1559 (24 h sin dos puntos). Se exigen minutos "redondos" para no leer años (2026-2027).
+const rangoMilitar = /\b([01]?\d|2[0-3])([0-5]\d)\s*(?:-|–|—|a|hasta)\s*([01]?\d|2[0-4])([0-5]\d)\b/g
+
+// "8:00-8:59" significa hasta las 9:00
+const redondearFin = (fin) => (fin % 5 === 4 ? fin + 1 : fin)
+
+function rangoMilitarDesdeMatch(m) {
+  const [, h1, m1, h2, m2] = m
+  if (Number(m1) % 5 !== 0 || ![0, 4].includes(Number(m2) % 5)) return null
+  const inicio = Number(h1) * 60 + Number(m1)
+  const fin = redondearFin(Number(h2) * 60 + Number(m2))
+  if (fin <= inicio || fin - inicio > 16 * 60) return null
+  return { inicio, fin }
+}
+
+/** Primer rango de horas válido en un texto normalizado: { rango, inicio, largo } o null. */
+function buscarRango(n) {
+  const candidatos = []
+  for (const m of n.matchAll(rangoHoras)) {
+    const r = rangoDesdeMatch(m)
+    if (r) { candidatos.push({ rango: r, inicio: m.index, largo: m[0].length }); break }
+  }
+  for (const m of n.matchAll(rangoMilitar)) {
+    const r = rangoMilitarDesdeMatch(m)
+    if (r) { candidatos.push({ rango: r, inicio: m.index, largo: m[0].length }); break }
+  }
+  return candidatos.sort((a, b) => a.inicio - b.inicio)[0] ?? null
+}
+
 const duracionCompuesta = /\b(\d{1,2})\s*(?:h|hr|hrs|horas?)\s*(?:y\s*)?(?:(\d{1,2})\s*(?:m|min|mins|minutos)\b|(\d{2})(?!\d)(?!\s*(?:veces|sesiones|clases|dias|x)\b))/g
 const duracionHoras = /\b(\d+(?:[.,]\d+)?)\s*(?:h|hr|hrs|horas?)\b/g
 const duracionHM = /\b(\d{1,2}):(\d{2})\s*(?:h|hr|hrs|horas?)\b/g
@@ -73,14 +106,7 @@ function aMinutos(h, m, ampm) {
 
 /** Convierte "7:00 - 8:30" en {inicio, fin} o null. */
 export function parsearRango(texto) {
-  rangoHoras.lastIndex = 0
-  const n = normalizar(texto)
-  let m
-  while ((m = rangoHoras.exec(n))) {
-    const r = rangoDesdeMatch(m)
-    if (r) return r
-  }
-  return null
+  return buscarRango(normalizar(texto))?.rango ?? null
 }
 
 function rangoDesdeMatch(m) {
@@ -91,7 +117,7 @@ function rangoDesdeMatch(m) {
   if (!(m1 || m2 || s1 || s2)) return null
   if (Number(h1) > 24 || Number(h2) > 24) return null
   let inicio = aMinutos(h1, m1, sufijo1 || (sufijo2 && Number(h1) <= Number(h2) ? sufijo2 : null))
-  let fin = aMinutos(h2, m2, sufijo2)
+  let fin = redondearFin(aMinutos(h2, m2, sufijo2))
   if (!sufijo1 && !sufijo2) {
     // Formato 12 h sin am/pm: "1:00 - 3:00" por la tarde
     if (inicio < 7 * 60) inicio += 12 * 60
@@ -160,17 +186,9 @@ function limpiarNombre(s) {
 export function analizarLinea(linea) {
   const n = normalizar(linea)
   const tramos = []
-  let rango = null
-
-  rangoHoras.lastIndex = 0
-  for (const m of n.matchAll(rangoHoras)) {
-    const r = rangoDesdeMatch(m)
-    if (r) {
-      rango = r
-      tramos.push([m.index, m.index + m[0].length])
-      break
-    }
-  }
+  const hallado = buscarRango(n)
+  const rango = hallado?.rango ?? null
+  if (hallado) tramos.push([hallado.inicio, hallado.inicio + hallado.largo])
 
   const { dias, tramos: tramosDias } = extraerDias(n)
   tramos.push(...tramosDias)
@@ -198,9 +216,25 @@ export function analizarLinea(linea) {
     tramos.push([ms.index, ms.index + ms[0].length])
   }
 
-  const nombre = limpiarNombre(borrarTramos(linea, tramos))
+  let nombre = limpiarNombre(borrarTramos(linea, tramos))
+  // "Servicios Web MENDEZ SANCHEZ LUIS": las palabras finales en MAYÚSCULAS son el profesor
+  let profesor = ''
+  const conProfe = nombre.match(/^(.*[a-záéíóúñ].*?)\s+((?:[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ.]+\s*){2,})$/)
+  if (conProfe) {
+    nombre = conProfe[1].trim()
+    profesor = formatearPersona(conProfe[2])
+  }
   const esBloqueo = PALABRAS_BLOQUEO.test(normalizar(nombre)) && nombre.split(' ').length <= 3
-  return { nombre, dias, rango, duracion, sesiones, esBloqueo }
+  return { nombre, dias, rango, duracion, sesiones, esBloqueo, profesor }
+}
+
+/** "MENDEZ - SANCHEZ LUIS YAEL" -> "Mendez Sanchez Luis Yael" */
+export function formatearPersona(s) {
+  return String(s ?? '')
+    .replace(/\s+-\s+|\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/(^|\s)(\p{L})/gu, (_, e, l) => e + l.toUpperCase())
 }
 
 function clave(nombre) {
@@ -234,11 +268,25 @@ function consolidar(piezas) {
         dias_permitidos: [0, 1, 2, 3, 4],
         franjas_bloqueadas: [],
         horarios_fijos: [],
+        grupos: [],
         _diasMencionados: new Set(),
       })
     }
     const a = actividades.get(k)
     p.dias.forEach((d) => a._diasMencionados.add(d))
+
+    // Hora conocida pero sin día, o con profesor: es una sesión de un grupo (el generador elige el grupo y el día)
+    if (p.rango && (!p.dias.length || p.profesor)) {
+      const etiqueta = p.profesor || ''
+      let g = a.grupos.find((x) => x.profesor === etiqueta)
+      if (!g) a.grupos.push((g = { profesor: etiqueta, sesiones: [] }))
+      for (const dia of p.dias.length ? p.dias : [null]) {
+        if (!g.sesiones.some((x) => x.dia === dia && x.inicio === p.rango.inicio && x.fin === p.rango.fin)) {
+          g.sesiones.push({ dia, inicio: p.rango.inicio, fin: p.rango.fin })
+        }
+      }
+      continue
+    }
 
     if (p.rango && p.dias.length) {
       for (const dia of p.dias) {
@@ -270,6 +318,25 @@ function consolidar(piezas) {
       a.sesiones = unidos.length
       a.duracion_min = Math.max(...unidos.map((u) => u.fin - u.inicio))
       a.dias_permitidos = [...new Set(unidos.map((u) => u.dia))].sort((x, y) => x - y)
+    }
+    if (a.grupos.length) {
+      a.grupos.forEach((g, i) => {
+        g.sesiones.sort((x, y) => (x.dia ?? -1) - (y.dia ?? -1) || x.inicio - y.inicio)
+        if (!g.profesor) g.profesor = a.grupos.length > 1 ? `Grupo ${i + 1}` : ''
+      })
+      // Un solo grupo con todos los días conocidos = horario fijo normal
+      if (a.grupos.length === 1 && a.grupos[0].sesiones.every((x) => x.dia != null)) {
+        a.horarios_fijos.push(...a.grupos[0].sesiones)
+        a.grupos = []
+        a.sesiones = a.horarios_fijos.length
+        a.duracion_min = Math.max(...a.horarios_fijos.map((u) => u.fin - u.inicio))
+      } else {
+        const todas = a.grupos.flatMap((g) => g.sesiones)
+        a.sesiones = Math.max(...a.grupos.map((g) => g.sesiones.length))
+        a.duracion_min = Math.max(...todas.map((x) => x.fin - x.inicio))
+        const conDia = todas.filter((x) => x.dia != null).map((x) => x.dia)
+        if (conDia.length === todas.length) a.dias_permitidos = [...new Set(conDia)].sort((x, y) => x - y)
+      }
     }
     a.sesiones = Math.min(Math.max(1, a.sesiones), 21)
     a.duracion_min = Math.min(Math.max(5, a.duracion_min), 1440)
@@ -306,8 +373,56 @@ export function parsearTexto(texto) {
  * Tabla tipo "cuadrícula escolar": una fila de encabezado con días y una columna con horas.
  * `filas` es string[][]. También acepta la tabla transpuesta (días en la primera columna).
  */
+const COLUMNAS = {
+  nombre: /^(materias?|asignaturas?|actividad(es)?|nombre|cursos?|clases?|unidad de aprendizaje|uea|modulo|turno)$/,
+  hora: /^(horas?|horarios?)$/,
+  inicio: /^(inicio|hora (de )?inicio|entrada|desde)$/,
+  fin: /^(fin|termino|hora (de )?(fin|termino)|salida|hasta)$/,
+  profesor: /^(profesor(a|es)?|docentes?|maestr[oa]s?|catedratico|titular|instructor)$/,
+  dias: /^(dias?)$/,
+  grupo: /^(grupos?|seccion|nrc|secuencia|clave)$/,
+}
+
+/** Mapea un encabezado ["Materia","Hora","Profesor"] a {nombre:0, hora:1, profesor:2}, o null. */
+export function columnasDeEncabezado(celdas) {
+  const mapa = {}
+  celdas.forEach((c, i) => {
+    const t = normalizar(String(c)).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ').trim()
+    for (const [clave, rx] of Object.entries(COLUMNAS)) if (rx.test(t) && mapa[clave] == null) mapa[clave] = i
+  })
+  return mapa.nombre != null && (mapa.hora != null || mapa.inicio != null) ? mapa : null
+}
+
+function parsearTablaColumnas(filas, idx, col) {
+  const piezas = []
+  const celda = (fila, k) => (col[k] != null ? String(fila[col[k]] ?? '').replace(/\s+/g, ' ').trim() : '')
+  for (const fila of filas.slice(idx + 1)) {
+    const nombre = limpiarNombre(celda(fila, 'nombre'))
+    if (!nombre) continue
+    const horaTxt = celda(fila, 'hora') || [celda(fila, 'inicio'), celda(fila, 'fin')].filter(Boolean).join(' - ')
+    const info = analizarLinea(`${horaTxt} ${celda(fila, 'dias')}`)
+    const grupo = celda(fila, 'grupo')
+    const profesor = formatearPersona(celda(fila, 'profesor')) || (grupo ? `Grupo ${grupo}` : '')
+    piezas.push({
+      nombre,
+      dias: info.dias,
+      rango: info.rango,
+      duracion: info.rango ? null : info.duracion,
+      sesiones: null,
+      profesor,
+      esBloqueo: PALABRAS_BLOQUEO.test(normalizar(nombre)) && nombre.split(' ').length <= 3,
+    })
+  }
+  return consolidar(piezas)
+}
+
 export function parsearTabla(filas) {
   const piezas = []
+  // Tabla por columnas (Materia | Hora | Profesor ...)
+  for (let i = 0; i < Math.min(filas.length, 10); i++) {
+    const col = columnasDeEncabezado(filas[i])
+    if (col) return parsearTablaColumnas(filas, i, col)
+  }
   const idxEncabezado = filas.findIndex((f) => f.filter((c) => diaDeToken(c.trim(), true) >= 0 && c.trim().length <= 12).length >= 2)
 
   if (idxEncabezado === -1) {
@@ -371,6 +486,12 @@ export function fusionarResultados(...resultados) {
   const piezas = []
   for (const r of resultados) {
     for (const a of r.actividades) {
+      for (const g of a.grupos ?? []) {
+        for (const x of g.sesiones) {
+          piezas.push({ nombre: a.nombre, dias: x.dia == null ? [] : [x.dia], rango: { inicio: x.inicio, fin: x.fin }, profesor: g.profesor, esBloqueo: false })
+        }
+      }
+      if (a.grupos?.length) continue
       if (a.horarios_fijos.length) {
         for (const f of a.horarios_fijos) piezas.push({ nombre: a.nombre, dias: [f.dia], rango: { inicio: f.inicio, fin: f.fin }, esBloqueo: false })
       } else {

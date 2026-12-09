@@ -3,13 +3,18 @@
  *
  * Entrada:
  *  - actividades: [{ id, nombre, color, duracion_min, sesiones, dias_permitidos:number[],
- *                    franjas_bloqueadas:[{dias,inicio,fin}], horarios_fijos:[{dia,inicio,fin}] }]
+ *                    franjas_bloqueadas:[{dias,inicio,fin}], horarios_fijos:[{dia,inicio,fin}],
+ *                    grupos:[{ profesor, sesiones:[{dia|null, inicio, fin}] }] }]
  *  - opciones: { horaInicio, horaFin, bloqueos:[{nombre,dias,inicio,fin}], minimizarHuecos, paso, intentos }
  *
  * Estrategia: primero se colocan los bloques fijos (importados o definidos a mano);
  * después cada sesión flexible se coloca de forma voraz en el hueco de menor costo.
  * Se repite con distintos órdenes aleatorios y se queda con la mejor solución
  * (menos sesiones sin colocar, menos horas muertas o mejor reparto).
+ *
+ * Grupos: si una materia la imparten varios profesores, se prueban las combinaciones de grupos
+ * y se elige la que mejor encaja. Una sesión con hora pero sin día se coloca a esa hora en el
+ * día permitido que mejor convenga (un día distinto para cada sesión de la misma materia).
  */
 
 const solapa = (a1, a2, b1, b2) => a1 < b2 && b1 < a2
@@ -62,6 +67,7 @@ function intento(actividades, op, rnd) {
 
   const agregar = (act, dia, inicio, fin, fijo) => {
     const b = { actividadId: act.id, nombre: act.nombre, color: act.color, dia, inicio, fin, fijo }
+    if (act._profesor) b.profesor = act._profesor
     porDia[dia].push(b)
     bloques.push(b)
   }
@@ -75,18 +81,20 @@ function intento(actividades, op, rnd) {
     }
   }
 
-  // 2) Sesiones flexibles: las más restringidas primero
-  let sesiones = actividades
-    .filter((a) => !(a.horarios_fijos?.length))
-    .flatMap((a) => Array.from({ length: Math.max(1, a.sesiones || 1) }, () => a))
+  // 2) Sesiones flexibles: las más restringidas primero (hora fija > pocos días > larga)
+  let sesiones = actividades.flatMap((a) => {
+    if (a._sesionesGrupo) return a._sesionesGrupo.map((x) => ({ act: a, hora: x.inicio, dur: x.fin - x.inicio }))
+    if (a.horarios_fijos?.length) return []
+    return Array.from({ length: Math.max(1, a.sesiones || 1) }, () => ({ act: a, hora: null, dur: a.duracion_min }))
+  })
   if (rnd) sesiones = barajar(sesiones, rnd)
   sesiones.sort((a, b) => {
-    const da = (a.dias_permitidos?.length || 7) - (b.dias_permitidos?.length || 7)
-    return da !== 0 ? da : b.duracion_min - a.duracion_min
+    if ((a.hora == null) !== (b.hora == null)) return a.hora == null ? 1 : -1
+    const da = (a.act.dias_permitidos?.length || 7) - (b.act.dias_permitidos?.length || 7)
+    return da !== 0 ? da : b.dur - a.dur
   })
 
-  for (const act of sesiones) {
-    const dur = act.duracion_min
+  for (const { act, hora, dur } of sesiones) {
     const dias = act.dias_permitidos?.length ? act.dias_permitidos : [0, 1, 2, 3, 4]
     const propias = act.franjas_bloqueadas ?? []
     let mejor = null
@@ -97,13 +105,17 @@ function intento(actividades, op, rnd) {
       const cargaDia = ocupados.reduce((s, o) => s + (o.fin - o.inicio), 0)
       const huecosAntes = huecosDelDia(ocupados, bloqueosDia[dia])
 
-      for (let t = horaInicio; t + dur <= horaFin; t += paso) {
+      const horas = hora != null ? [hora] : []
+      if (hora == null) for (let t = horaInicio; t + dur <= horaFin; t += paso) horas.push(t)
+      for (const t of horas) {
         const fin = t + dur
         if (ocupados.some((o) => solapa(t, fin, o.inicio, o.fin))) continue
         if (bloqueosDia[dia].some((b) => solapa(t, fin, b.inicio, b.fin))) continue
         if (propias.some((b) => b.dias?.includes(dia) && solapa(t, fin, b.inicio, b.fin))) continue
 
-        let costo = mismaAct * 600 // repartir la misma materia en días distintos
+        // Repartir la misma materia en días distintos (obligatorio para sesiones de hora fija)
+        if (hora != null && mismaAct) continue
+        let costo = mismaAct * 600
         if (minimizarHuecos) {
           const despues = huecosDelDia([...ocupados, { inicio: t, fin }], bloqueosDia[dia])
           costo += (despues - huecosAntes) * 2 + (t - horaInicio) * 0.02
@@ -142,6 +154,35 @@ function mulberry32(semilla) {
   }
 }
 
+/** Todas las combinaciones de grupos (o una muestra si son demasiadas). */
+function combinacionesDeGrupos(actividades, rnd, maximo = 64) {
+  const conGrupos = actividades.filter((a) => a.grupos?.length)
+  const total = conGrupos.reduce((n, a) => n * a.grupos.length, 1)
+  const elegir = (indices) =>
+    actividades.map((a) => {
+      if (!a.grupos?.length) return a
+      const g = a.grupos[indices[conGrupos.indexOf(a)]]
+      // Sesiones con día conocido se vuelven fijas; las demás tienen hora fija y día flexible
+      return {
+        ...a,
+        _profesor: g.profesor,
+        horarios_fijos: [...(a.horarios_fijos ?? []), ...g.sesiones.filter((x) => x.dia != null)],
+        _sesionesGrupo: g.sesiones.filter((x) => x.dia == null),
+      }
+    })
+  if (total <= maximo) {
+    return Array.from({ length: total }, (_, n) => {
+      const indices = []
+      for (const a of conGrupos) {
+        indices.push(n % a.grupos.length)
+        n = Math.floor(n / a.grupos.length)
+      }
+      return elegir(indices)
+    })
+  }
+  return Array.from({ length: maximo }, () => elegir(conGrupos.map((a) => Math.floor(rnd() * a.grupos.length))))
+}
+
 export function generarHorario(actividades, opciones = {}) {
   const op = {
     horaInicio: 420,
@@ -154,11 +195,19 @@ export function generarHorario(actividades, opciones = {}) {
     ...opciones,
   }
   const rnd = mulberry32(op.semilla)
-  let mejor = intento(actividades, op, null)
-  for (let i = 1; i < op.intentos; i++) {
-    const r = intento(actividades, op, rnd)
-    if (r.costo < mejor.costo) mejor = r
+  const combinaciones = combinacionesDeGrupos(actividades, rnd)
+  const porCombinacion = Math.max(6, Math.ceil(op.intentos / combinaciones.length))
+  let mejor = null
+  for (const acts of combinaciones) {
+    for (let i = 0; i < porCombinacion; i++) {
+      const r = intento(acts, op, i === 0 ? null : rnd)
+      if (!mejor || r.costo < mejor.costo) mejor = r
+    }
   }
+  // Qué profesor/grupo quedó para cada materia
+  const vistos = new Map()
+  for (const b of mejor.bloques) if (b.profesor && !vistos.has(b.actividadId)) vistos.set(b.actividadId, { nombre: b.nombre, profesor: b.profesor })
+  mejor.gruposElegidos = [...vistos.values()]
   mejor.bloques.sort((a, b) => a.dia - b.dia || a.inicio - b.inicio)
   return mejor
 }

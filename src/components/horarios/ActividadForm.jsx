@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Boton, Campo, Modal, SelectorDias, claseInput } from '../ui.jsx'
 import { COLORES, DIAS, horaAMin, minAHora, cx } from '../../lib/utils.js'
+import Grupos from './Grupos.jsx'
 
 const VACIA = {
   nombre: '',
@@ -11,11 +12,12 @@ const VACIA = {
   dias_permitidos: [0, 1, 2, 3, 4],
   franjas_bloqueadas: [],
   horarios_fijos: [],
+  grupos: [],
 }
 
 /** Alta/edición de una actividad, materia o turno. */
 export default function ActividadForm({ abierto, inicial, colorSugerido, alCerrar, alGuardar }) {
-  const [a, setA] = useState(() => ({ ...VACIA, color: colorSugerido ?? VACIA.color, ...inicial }))
+  const [a, setA] = useState(() => ({ ...VACIA, color: colorSugerido ?? VACIA.color, ...inicial, grupos: inicial?.grupos ?? [] }))
   const [guardando, setGuardando] = useState(false)
   const set = (campo, valor) => setA((prev) => ({ ...prev, [campo]: valor }))
 
@@ -62,9 +64,17 @@ export default function ActividadForm({ abierto, inicial, colorSugerido, alCerra
             </select>
           </Campo>
           <Campo etiqueta="Veces/semana">
-            <input type="number" min={1} max={21} className={claseInput} value={a.sesiones} onChange={(e) => set('sesiones', Math.min(21, Math.max(1, Number(e.target.value))))} disabled={a.horarios_fijos.length > 0} />
+            <input type="number" min={1} max={21} className={claseInput} value={a.sesiones} onChange={(e) => set('sesiones', Math.min(21, Math.max(1, Number(e.target.value))))} disabled={a.horarios_fijos.length > 0 || a.grupos.length > 0} />
           </Campo>
         </div>
+
+        {a.grupos.length > 0 && (
+          <div className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs font-medium text-slate-600">Grupos / profesores ({a.grupos.length})</p>
+            <p className="text-xs text-slate-400">El generador elige uno. Quita los que no quieras tomar.</p>
+            <Grupos grupos={a.grupos} onQuitar={(g) => set('grupos', a.grupos.filter((_, k) => k !== g))} />
+          </div>
+        )}
 
         <Campo etiqueta="Días permitidos">
           <SelectorDias valor={a.dias_permitidos} onChange={(v) => set('dias_permitidos', v)} />

@@ -13,8 +13,8 @@ import ImportarHorario from '../components/horarios/ImportarHorario.jsx'
 import VistaHorario, { Cuadricula } from '../components/horarios/VistaHorario.jsx'
 
 const PREFS_DEFECTO = { hora_inicio: 420, hora_fin: 1320, minimizar_huecos: true, bloqueos: [] }
-const CAMPOS_ACT = ['nombre', 'color', 'duracion_min', 'sesiones', 'dias_permitidos', 'franjas_bloqueadas', 'horarios_fijos']
-const soloCampos = (a) => Object.fromEntries(CAMPOS_ACT.map((k) => [k, a[k]]))
+const CAMPOS_ACT = ['nombre', 'color', 'duracion_min', 'sesiones', 'dias_permitidos', 'franjas_bloqueadas', 'horarios_fijos', 'grupos']
+const soloCampos = (a) => Object.fromEntries(CAMPOS_ACT.map((k) => [k, a[k] ?? (k === 'grupos' ? [] : a[k])]))
 
 export default function Horarios() {
   const { usuario } = useAuth()
@@ -137,7 +137,7 @@ export default function Horarios() {
       .insert({
         nombre: nombreHorario.trim() || 'Mi horario',
         bloques: resultado.bloques,
-        configuracion: { ...prefs, actividades: actividades.map(soloCampos), horasMuertas: resultado.horasMuertas },
+        configuracion: { ...prefs, actividades: actividades.map(soloCampos), horasMuertas: resultado.horasMuertas, gruposElegidos: resultado.gruposElegidos ?? [] },
       })
       .select()
       .single()
@@ -153,6 +153,7 @@ export default function Horarios() {
     setResultado({
       bloques: h.bloques,
       bloqueos: h.configuracion?.bloqueos ?? [],
+      gruposElegidos: h.configuracion?.gruposElegidos ?? [],
       horasMuertas: h.configuracion?.horasMuertas ?? 0,
       noColocadas: [],
       conflictos: [],
@@ -226,7 +227,9 @@ export default function Horarios() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{a.nombre}</p>
                     <p className="truncate text-xs text-slate-500">
-                      {a.horarios_fijos?.length ? (
+                      {a.grupos?.length ? (
+                        `${a.grupos.length} grupos · el generador elige el que mejor encaje`
+                      ) : a.horarios_fijos?.length ? (
                         <>
                           <Lock className="mr-1 inline size-3" />
                           {a.horarios_fijos.map((f) => `${DIAS[f.dia]} ${minAHora(f.inicio)}`).join(' · ')}
@@ -320,6 +323,20 @@ export default function Horarios() {
                 Horarios fijos empalmados:{' '}
                 {resultado.conflictos.map((c) => `${c.nombre} con ${c.con} (${DIAS[c.dia]} ${minAHora(c.inicio)})`).join('; ')}
               </Aviso>
+            </div>
+          )}
+
+          {resultado.gruposElegidos?.length > 0 && (
+            <div className="mb-4 rounded-xl bg-slate-50 p-3">
+              <p className="mb-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase">Grupos elegidos</p>
+              <ul className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                {resultado.gruposElegidos.map((g) => (
+                  <li key={g.nombre} className="flex justify-between gap-3">
+                    <span className="truncate">{g.nombre}</span>
+                    <span className="shrink-0 text-slate-500">{g.profesor}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 

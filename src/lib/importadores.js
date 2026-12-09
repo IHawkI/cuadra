@@ -2,7 +2,7 @@
  * Extrae un horario desde un archivo .docx, .pdf o de texto.
  * Las librerías pesadas se cargan bajo demanda para no inflar el bundle inicial.
  */
-import { parsearTexto, parsearTabla, fusionarResultados, diaDeToken } from './parser.js'
+import { parsearTexto, parsearTabla, fusionarResultados, diaDeToken, columnasDeEncabezado } from './parser.js'
 
 export const FORMATOS_ACEPTADOS = '.docx,.pdf,.txt,.md,.csv'
 
@@ -105,6 +105,42 @@ export function agruparFilas(piezas) {
  * asigna cada fragmento a la columna de día más cercana. Las horas van en la columna 0.
  */
 export function reconstruirTabla(filas) {
+  return tablaPorColumnas(filas) ?? tablaPorDias(filas)
+}
+
+/**
+ * Encabezado tipo "Materia | Hora | Profesor": cada fragmento va a la última columna
+ * cuyo encabezado empieza a su izquierda (las columnas suelen estar alineadas a la izquierda).
+ */
+function tablaPorColumnas(filas) {
+  const idx = filas.findIndex((f) => columnasDeEncabezado(f.map((i) => i.texto)))
+  if (idx === -1) return null
+  const encabezado = filas[idx]
+  const col = columnasDeEncabezado(encabezado.map((i) => i.texto))
+  const TOLERANCIA = 15
+
+  const matriz = [encabezado.map((i) => i.texto)]
+  for (const fila of filas.slice(idx + 1)) {
+    const celdas = Array(encabezado.length).fill('')
+    for (const it of fila) {
+      let k = 0
+      encabezado.forEach((h, j) => { if (h.x <= it.x + TOLERANCIA) k = j })
+      celdas[k] = (celdas[k] ? celdas[k] + ' ' : '') + it.texto
+    }
+    // Renglón sin nombre ni hora = continuación de la fila de arriba (texto partido en 2 líneas)
+    const claveHora = col.hora ?? col.inicio
+    const anterior = matriz[matriz.length - 1]
+    if (!celdas[col.nombre] && !celdas[claveHora] && matriz.length > 1) {
+      celdas.forEach((t, k) => { if (t) anterior[k] = (anterior[k] ? anterior[k] + ' ' : '') + t })
+    } else {
+      matriz.push(celdas)
+    }
+  }
+  return matriz
+}
+
+/** Cuadrícula con días en columnas: asigna cada fragmento a la columna de día más cercana. */
+function tablaPorDias(filas) {
   const idx = filas.findIndex((f) => f.filter((i) => diaDeToken(i.texto, true) >= 0 && i.texto.length <= 12).length >= 2)
   if (idx === -1) return null
 

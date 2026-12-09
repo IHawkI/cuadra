@@ -3,6 +3,7 @@ import { FileUp, FileText, Type, Wand2, Lock } from 'lucide-react'
 import { Aviso, Boton, Modal, claseInput } from '../ui.jsx'
 import { DIAS, duracionTexto, minAHora, cx } from '../../lib/utils.js'
 import { parsearTexto } from '../../lib/parser.js'
+import Grupos from './Grupos.jsx'
 
 const EJEMPLO = `Matemáticas 2h Lun Mié Vie
 Inglés 1:30 h, 2 veces por semana
@@ -161,7 +162,13 @@ export default function ImportarHorario({ abierto, alCerrar, alConfirmar }) {
                 <input type="color" value={a.color} onChange={(e) => editarActividad(i, { color: e.target.value })} className="mt-1 size-7 shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0" />
                 <div className="min-w-0 flex-1">
                   <input className="w-full rounded-lg px-1 py-0.5 font-medium outline-none focus:bg-slate-50" value={a.nombre} onChange={(e) => editarActividad(i, { nombre: e.target.value })} />
-                  <p className="px-1 text-xs text-slate-500">
+                  {a.grupos?.length > 0 && (
+                    <div className="px-1">
+                      <p className="text-xs text-slate-500">{a.grupos.length > 1 ? `${a.grupos.length} grupos: el generador elige el que mejor encaje` : 'Hora fija, el día lo elige el generador'}</p>
+                      <Grupos grupos={a.grupos} onQuitar={(g) => editarActividad(i, { grupos: a.grupos.filter((_, k) => k !== g) })} />
+                    </div>
+                  )}
+                  <p className={cx('px-1 text-xs text-slate-500', a.grupos?.length && 'hidden')}>
                     {a.horarios_fijos.length ? (
                       <span className="inline-flex flex-wrap items-center gap-x-2">
                         <Lock className="size-3" />
