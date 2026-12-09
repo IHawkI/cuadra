@@ -1,0 +1,8 @@
+{
+  "appId": "com.cuadra.app",
+  "appName": "Cuadra",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false
+  }
+}
