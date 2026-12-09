@@ -1,7 +1,8 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { CalendarDays, Wallet, LogOut } from 'lucide-react'
+import { CalendarDays, Wallet, LogOut, Download } from 'lucide-react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { cx } from '../lib/utils.js'
+import { useInstalarApp } from '../lib/instalar.js'
 
 const SECCIONES = [
   { a: '/horarios', etiqueta: 'Horarios', icono: CalendarDays },
@@ -28,6 +29,7 @@ export function Logo({ className }) {
 export default function Layout() {
   const { usuario, cerrarSesion } = useAuth()
   const nombre = usuario?.user_metadata?.nombre || usuario?.email
+  const instalar = useInstalarApp()
 
   return (
     <div className="min-h-full md:flex">
@@ -52,6 +54,14 @@ export default function Layout() {
           ))}
         </nav>
         <div className="mt-auto border-t border-slate-100 pt-4">
+          {instalar && (
+            <button
+              onClick={instalar}
+              className="mb-2 flex w-full items-center gap-3 rounded-xl bg-marca-50 px-3 py-2.5 text-sm font-medium text-marca-700 hover:bg-marca-100"
+            >
+              <Download className="size-5" /> Instalar app
+            </button>
+          )}
           <p className="truncate px-3 text-xs text-slate-500" title={nombre}>{nombre}</p>
           <button
             onClick={cerrarSesion}
@@ -65,9 +75,16 @@ export default function Layout() {
       {/* Encabezado (móvil) */}
       <header className="pt-seguro sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur md:hidden">
         <Logo />
-        <button onClick={cerrarSesion} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Cerrar sesión">
-          <LogOut className="size-5" />
-        </button>
+        <div className="flex items-center gap-1">
+          {instalar && (
+            <button onClick={instalar} className="flex items-center gap-1.5 rounded-lg bg-marca-50 px-3 py-1.5 text-sm font-medium text-marca-700">
+              <Download className="size-4" /> Instalar
+            </button>
+          )}
+          <button onClick={cerrarSesion} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Cerrar sesión">
+            <LogOut className="size-5" />
+          </button>
+        </div>
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 pb-28 sm:px-6 md:py-8">
